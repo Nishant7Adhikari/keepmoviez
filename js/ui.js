@@ -2732,6 +2732,32 @@ function parseLatestWatchNoteForProgress(notes) {
   return null;
 }
 
+function getSeriesEpisodeCounts(movie) {
+  if (!movie) return [];
+  if (
+    movie.runtime &&
+    Array.isArray(movie.runtime.episodes_per_season) &&
+    movie.runtime.episodes_per_season.length > 0
+  ) {
+    return movie.runtime.episodes_per_season;
+  }
+  if (Array.isArray(movie.episodesPerSeason) && movie.episodesPerSeason.length > 0) {
+    return movie.episodesPerSeason;
+  }
+  if (Array.isArray(movie.episodes_per_season) && movie.episodes_per_season.length > 0) {
+    return movie.episodes_per_season;
+  }
+  return [];
+}
+
+function getMaxEpisodeForSeason(epCounts, seasonNum) {
+  if (!Array.isArray(epCounts) || seasonNum < 1 || seasonNum > epCounts.length) {
+    return null;
+  }
+  const parsed = parseInt(epCounts[seasonNum - 1], 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+}
+
 function updateQuickUpdateAutoNote() {
   const state = window._quickUpdateState;
   if (!state || !state.isAutoManaged) return;
@@ -2762,6 +2788,16 @@ function updateQuickUpdateAutoNote() {
   let noteStr = allSegments.join(" : ");
   if (isFinished) {
     noteStr += ", Series completed";
+  } else {
+    const maxEpForSeason = getMaxEpisodeForSeason(state.epCounts, s);
+    const reachedSeasonEnd = maxEpForSeason !== null && e === maxEpForSeason;
+    const movedIntoSeasonEnd =
+      (state.seasonHistory && state.seasonHistory.length > 0) ||
+      s !== state.initialSeason ||
+      state.initialEpisode < maxEpForSeason;
+    if (reachedSeasonEnd && movedIntoSeasonEnd) {
+      noteStr += `, Season ${s} completed`;
+    }
   }
 
   $("#quickUpdateNotes").val(noteStr);
@@ -2839,10 +2875,9 @@ window.prepareQuickUpdateModal = function (id) {
       initialEpisode,
       startEp,
       seasonHistory: [],
-      pendingPrevSeasonCompletedTag: null,
+      epCounts: getSeriesEpisodeCounts(movie),
     };
 
-    $("#quickUpdateInjectNotice").hide();
     $("#quickUpdateSeasons").val(seasonVal);
     $("#quickUpdateEpisodes").val(episodeVal);
 
@@ -2865,9 +2900,8 @@ window.prepareQuickUpdateModal = function (id) {
       initialEpisode: 0,
       startEp: 1,
       seasonHistory: [],
-      pendingPrevSeasonCompletedTag: null,
+      epCounts: [],
     };
-    $("#quickUpdateInjectNotice").hide();
 
     // Show extra fields immediately for Movies/Docs/Specials
     $("#quickUpdateConditionalFields").show();
@@ -3010,8 +3044,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const entryId = $("#quickUpdateEntryId").val();
     const movie = Array.isArray(movieData) ? movieData.find((m) => m && String(m.id) === String(entryId)) : null;
-    const epCounts = movie ? (movie.episodesPerSeason || movie.episodes_per_season || []) : [];
-    const maxEpForSeason = epCounts[currentSeason - 1] ? parseInt(epCounts[currentSeason - 1], 10) : null;
+    const epCounts = getSeriesEpisodeCounts(movie);
+    const maxEpForSeason = getMaxEpisodeForSeason(epCounts, currentSeason);
 
     if (maxEpForSeason && currentVal >= maxEpForSeason) {
       // Reached season max: automatically step to Next Season
@@ -3047,12 +3081,6 @@ document.addEventListener("DOMContentLoaded", () => {
         const segment = `S${currentSeason}E${startForCurrentSeason} - S${currentSeason}E${lastEp}, Season ${currentSeason} completed`;
         if (!state.seasonHistory) state.seasonHistory = [];
         state.seasonHistory.push(segment);
-      } else {
-        // 0 episodes watched in currentSeason today: queue tag injection into previous watch log
-        const tag = `Season ${currentSeason} completed`;
-        state.pendingPrevSeasonCompletedTag = tag;
-        $("#quickUpdateInjectNoticeText").text(`", ${tag}" will be appended to your previous watch log (S${currentSeason}E${lastEp}) upon saving.`);
-        $("#quickUpdateInjectNotice").show();
       }
     }
 

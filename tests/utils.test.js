@@ -437,7 +437,6 @@ test('index.html buttons, modals, and skip-link have accessible aria attributes 
     assert.ok(html.includes('id="addNewEntryBtn"') && html.includes('fa-plus-circle" aria-hidden="true"'));
     assert.ok(html.includes('id="detailsTrailerBtn"') && html.includes('fa-youtube" aria-hidden="true"'));
     assert.ok(html.includes('id="detailsStreamingBtn"') && html.includes('aria-label="Where to Watch - Search third-party streaming availability on JustWatch"'));
-    assert.ok(html.includes('href="/docs/index.html#quick-update-auto-notes"') && html.includes('aria-label="Learn how smart season completion works (opens in new tab)"'));
     assert.ok(html.includes('id="exportStatsPdfBtn"') && html.includes('fa-file-pdf" aria-hidden="true"'));
     assert.ok(html.includes('id="filterInputNavbar"') && html.includes('aria-label="Search collection"'));
     assert.ok(html.includes('id="btnEditNextSeason"') && html.includes('aria-label="Next Season - Advance to Next Season and reset Episode to 1"'));

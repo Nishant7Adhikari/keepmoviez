@@ -306,7 +306,7 @@ test('State Re-initialization Prevents Stale Modal Leakage', () => {
     assert.equal(domValues.quickUpdateNotes, "S3E11 - S3E12");
 });
 
-test('0-Episode Season Transition Queues Previous Completion Tag Without False S1 Log', () => {
+test('0-Episode Season Transition Does Not Queue Previous Completion Tag', () => {
     const { sandbox, domValues } = createTestEnvironment();
     sandbox.movieData = [{
         id: "series_1",
@@ -315,31 +315,127 @@ test('0-Episode Season Transition Queues Previous Completion Tag Without False S
         Status: "Continue",
         currentSeason: 1,
         currentEpisode: 23,
+        episodesPerSeason: [23, 12],
         watchHistory: [{ date: "2026-01-01", notes: "S1E20 - S1E23" }]
     }];
 
     sandbox.prepareQuickUpdateModal("series_1");
-    // Initial modal values: S1 E23
     assert.equal(sandbox._quickUpdateState.initialSeason, 1);
     assert.equal(sandbox._quickUpdateState.initialEpisode, 23);
+    assert.equal('pendingPrevSeasonCompletedTag' in sandbox._quickUpdateState, false);
 
-    // Simulate clicking Next Season without incrementing E23 first today
-    const state = sandbox._quickUpdateState;
-    const currentSeason = 1;
-    const lastEp = 23;
-    const hasPreviousLoggedHistory = state.seasonHistory && state.seasonHistory.length > 0;
-    const isFirstSeasonInSession = !hasPreviousLoggedHistory && currentSeason === state.initialSeason;
-    const watchedEpInSession = isFirstSeasonInSession ? lastEp > state.initialEpisode : lastEp >= 1;
-
-    assert.equal(watchedEpInSession, false); // 0 episodes watched in S1 today
-
-    // Queue tag and transition
-    state.pendingPrevSeasonCompletedTag = "Season 1 completed";
+    // Moving into season 2 only logs season 2 progress without mutating or queueing a tag for season 1
     domValues.quickUpdateSeasons = "2";
     domValues.quickUpdateEpisodes = "5";
     sandbox.updateQuickUpdateAutoNote();
 
-    // Today's note should ONLY log S2E1 - S2E5 (no false S1E23 - S1E23)
     assert.equal(domValues.quickUpdateNotes, "S2E1 - S2E5");
-    assert.equal(state.pendingPrevSeasonCompletedTag, "Season 1 completed");
+    assert.equal(sandbox.movieData[0].watchHistory[0].notes, "S1E20 - S1E23");
+});
+
+test('Reaching Last Episode of Current Last Season Appends Season Completed', () => {
+    const { sandbox, domValues } = createTestEnvironment();
+    sandbox.movieData = [{
+        id: "series_1",
+        Name: "Test Series",
+        Category: "Series",
+        Status: "Continue",
+        currentSeason: 2,
+        currentEpisode: 9,
+        episodesPerSeason: [12, 10]
+    }];
+
+    sandbox.prepareQuickUpdateModal("series_1");
+    domValues.quickUpdateEpisodes = "10";
+    sandbox.updateQuickUpdateAutoNote();
+
+    assert.equal(domValues.quickUpdateNotes, "S2E10 - S2E10, Season 2 completed");
+});
+
+test('Reaching Last Episode Uses runtime.episodes_per_season When Present', () => {
+    const { sandbox, domValues } = createTestEnvironment();
+    sandbox.movieData = [{
+        id: "series_1",
+        Name: "Test Series",
+        Category: "Series",
+        Status: "Continue",
+        currentSeason: 1,
+        currentEpisode: 5,
+        runtime: { episodes_per_season: [8] }
+    }];
+
+    sandbox.prepareQuickUpdateModal("series_1");
+    domValues.quickUpdateEpisodes = "8";
+    sandbox.updateQuickUpdateAutoNote();
+
+    assert.equal(domValues.quickUpdateNotes, "S1E6 - S1E8, Season 1 completed");
+});
+
+test('Opening Modal Already At Last Episode Does Not Append Season Completed', () => {
+    const { sandbox, domValues } = createTestEnvironment();
+    sandbox.movieData = [{
+        id: "series_1",
+        Name: "Test Series",
+        Category: "Series",
+        Status: "Continue",
+        currentSeason: 2,
+        currentEpisode: 10,
+        episodesPerSeason: [12, 10]
+    }];
+
+    sandbox.prepareQuickUpdateModal("series_1");
+    assert.equal(domValues.quickUpdateNotes, "S2E10 - S2E10");
+});
+
+test('Series Completed Toggle Overrides Season Completed At Last Episode', () => {
+    const { sandbox, domValues } = createTestEnvironment();
+    sandbox.movieData = [{
+        id: "series_1",
+        Name: "Test Series",
+        Category: "Series",
+        Status: "Continue",
+        currentSeason: 2,
+        currentEpisode: 7,
+        episodesPerSeason: [12, 10]
+    }];
+
+    sandbox.prepareQuickUpdateModal("series_1");
+    domValues.quickUpdateEpisodes = "10";
+    sandbox.updateQuickUpdateAutoNote();
+    assert.equal(domValues.quickUpdateNotes, "S2E8 - S2E10, Season 2 completed");
+
+    // Toggle Series Completed ON -> should say Series completed instead
+    domValues.quickUpdateFinishedToggle = true;
+    sandbox.updateQuickUpdateAutoNote();
+    assert.equal(domValues.quickUpdateNotes, "S2E8 - S2E10, Series completed");
+
+    // Toggle Series Completed OFF -> reverts to Season 2 completed
+    domValues.quickUpdateFinishedToggle = false;
+    sandbox.updateQuickUpdateAutoNote();
+    assert.equal(domValues.quickUpdateNotes, "S2E8 - S2E10, Season 2 completed");
+
+    // Decrement below last episode -> removes Season 2 completed
+    domValues.quickUpdateEpisodes = "9";
+    sandbox.updateQuickUpdateAutoNote();
+    assert.equal(domValues.quickUpdateNotes, "S2E8 - S2E9");
+});
+
+test('Multi-Episode Jump From < n to n On New Season Appends Season Completed', () => {
+    const { sandbox, domValues } = createTestEnvironment();
+    sandbox.movieData = [{
+        id: "series_1",
+        Name: "Test Series",
+        Category: "Series",
+        Status: "Continue",
+        currentSeason: 1,
+        currentEpisode: 12,
+        episodesPerSeason: [12, 6]
+    }];
+
+    sandbox.prepareQuickUpdateModal("series_1");
+    domValues.quickUpdateSeasons = "2";
+    domValues.quickUpdateEpisodes = "6";
+    sandbox.updateQuickUpdateAutoNote();
+
+    assert.equal(domValues.quickUpdateNotes, "S2E1 - S2E6, Season 2 completed");
 });
