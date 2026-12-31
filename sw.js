@@ -1,5 +1,5 @@
 // sw.js
-const CACHE_NAME = "keepmoviez-local-v6.0.4";
+const CACHE_NAME = "keepmoviez-local-v6.0.5";
 const OFFLINE_URL = "offline.html";
 const SUPABASE_URL = "https://ujnjtvlkxhdbdbngdaeb.supabase.co";
 
@@ -7,7 +7,7 @@ const CORE_ASSETS = [
   "./",
   "./index.html",
   "./offline.html",
-  "./style.css?v=6.0.4",
+  "./style.css?v=6.0.5",
   "./manifest.json",
 
   // Local CSS
@@ -39,15 +39,15 @@ const CORE_ASSETS = [
   "./js/utils.js?v=5.7.16",
   "./js/indexeddb.js?v=5.6.20",
   "./js/data.js?v=6.0.0",
-  "./js/input-output.js?v=6.0.0",
+  "./js/input-output.js?v=6.0.5",
   "./js/tmdb.js?v=6.0.0",
-  "./js/genre.js?v=6.0.0",
+  "./js/genre.js?v=6.0.5",
   "./js/analysis.js?v=6.0.0",
-  "./js/ui.js?v=6.0.4",
+  "./js/ui.js?v=6.0.5",
   "./js/reporting.js?v=6.0.0",
   "./js/app.js?v=6.0.4",
-  "./js/supabase.js?v=6.0.0",
-  "./js/main.js?v=6.0.4",
+  "./js/supabase.js?v=6.0.5",
+  "./js/main.js?v=6.0.5",
 
   // Icons
   "./icons/icon-192x192.png",
