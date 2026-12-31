@@ -1281,6 +1281,11 @@ let activeFilters = {
     category: 'all',
     country: 'all',
     language: 'all',
+    decade: 'all',
+    status: 'all',
+    watchYear: 'all',
+    watchMonth: 'all',
+    watchDay: 'all',
     genres: [],
     genreLogic: 'AND'
 };

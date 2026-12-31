@@ -273,6 +273,11 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     }
 
+    // Seasonal Year in Review availability (Dec 15 - Jan 15 inclusive)
+    if (typeof window.updateYearInReviewMenuVisibility === "function") {
+      window.updateYearInReviewMenuVisibility();
+    }
+
     const isOnline = navigator.onLine;
     const onlineIndicator = document.getElementById(
       "menuOnlineStatusIndicator",
@@ -799,6 +804,20 @@ document.addEventListener("DOMContentLoaded", () => {
     setupStatsModalListener("#chartsModal", displayChartsModal);
     setupStatsModalListener("#detailedStatsModal", displayDetailedStatsModal);
 
+    // Initialize seasonal Year in Review sidebar button & click handler
+    if (typeof window.updateYearInReviewMenuVisibility === "function") {
+      window.updateYearInReviewMenuVisibility();
+    }
+    const menuYearInReviewBtn = document.getElementById("menuYearInReviewBtn");
+    if (menuYearInReviewBtn) {
+      menuYearInReviewBtn.addEventListener("click", () => {
+        if (typeof closeMenu === "function") closeMenu();
+        if (typeof window.openYearInReview === "function") {
+          window.openYearInReview();
+        }
+      });
+    }
+
     $(document).on(
       "click",
       "#detailsModal .person-link, #detailsModal .related-item-link, #personDetailsModal .person-filmography-link",
@@ -1047,6 +1066,16 @@ document.addEventListener("DOMContentLoaded", () => {
     activeFilters.category = document.getElementById("filterCategory").value;
     activeFilters.country = document.getElementById("filterCountry").value;
     activeFilters.language = document.getElementById("filterLanguage").value;
+    const decadeEl = document.getElementById("filterDecade");
+    activeFilters.decade = decadeEl ? decadeEl.value : "all";
+    const statusEl = document.getElementById("filterStatus");
+    activeFilters.status = statusEl ? statusEl.value : "all";
+    const watchYearEl = document.getElementById("filterWatchYear");
+    activeFilters.watchYear = watchYearEl ? watchYearEl.value : "all";
+    const watchMonthEl = document.getElementById("filterWatchMonth");
+    activeFilters.watchMonth = watchMonthEl ? watchMonthEl.value : "all";
+    const watchDayEl = document.getElementById("filterWatchDay");
+    activeFilters.watchDay = watchDayEl ? watchDayEl.value : "all";
     activeFilters.genres = [...selectedFilterGenres];
     activeFilters.genreLogic = document.querySelector(
       'input[name="filterGenreLogic"]:checked',

@@ -774,13 +774,40 @@ function populateFilterModalOptions() {
   const categorySet = new Set();
   const countrySet = new Set();
   const languageSet = new Set();
+  const decadeSet = new Set();
+  const statusSet = new Set();
+  const watchYearSet = new Set();
 
   for (let i = 0; i < movieData.length; i++) {
     const m = movieData[i];
     if (m && !m.is_deleted) {
       if (m.Category) categorySet.add(m.Category);
-      if (m.Country) countrySet.add(m.Country);
-      if (m.Language) languageSet.add(m.Language);
+      if (m.Status) statusSet.add(m.Status);
+      if (m.Country) {
+        String(m.Country).split(",").forEach((c) => {
+          const t = c.trim();
+          if (t) countrySet.add(t);
+        });
+      }
+      if (m.Language) {
+        String(m.Language).split(",").forEach((l) => {
+          const t = l.trim();
+          if (t) languageSet.add(t);
+        });
+      }
+      const yr = parseInt(m.Year, 10);
+      if (!isNaN(yr) && yr >= 1888) {
+        decadeSet.add(`${Math.floor(yr / 10) * 10}s`);
+      }
+      if (Array.isArray(m.watchHistory)) {
+        for (let w = 0; w < m.watchHistory.length; w++) {
+          const wh = m.watchHistory[w];
+          if (wh && wh.date) {
+            const wy = parseInt(String(wh.date).slice(0, 4), 10);
+            if (!isNaN(wy) && wy >= 1900) watchYearSet.add(String(wy));
+          }
+        }
+      }
     }
   }
 
@@ -794,6 +821,9 @@ function populateFilterModalOptions() {
     countryNameMap.get(a).localeCompare(countryNameMap.get(b)),
   );
   const languages = Array.from(languageSet).sort();
+  const decades = Array.from(decadeSet).sort((a, b) => parseInt(b, 10) - parseInt(a, 10));
+  const statuses = Array.from(statusSet).sort();
+  const watchYears = Array.from(watchYearSet).sort((a, b) => parseInt(b, 10) - parseInt(a, 10));
 
   const populateSelect = (elementId, options, allLabel, labelMap = null) => {
     const select = document.getElementById(elementId);
@@ -822,6 +852,9 @@ function populateFilterModalOptions() {
   populateSelect("filterCategory", categories, "All Categories");
   populateSelect("filterCountry", countries, "All Countries", countryNameMap);
   populateSelect("filterLanguage", languages, "All Languages");
+  populateSelect("filterDecade", decades, "All Decades");
+  populateSelect("filterStatus", statuses, "All Statuses");
+  populateSelect("filterWatchYear", watchYears, "Any Year");
 
   const catSelect = document.getElementById("filterCategory");
   if (catSelect) catSelect.value = activeFilters.category;
@@ -829,6 +862,16 @@ function populateFilterModalOptions() {
   if (countrySelect) countrySelect.value = activeFilters.country;
   const langSelect = document.getElementById("filterLanguage");
   if (langSelect) langSelect.value = activeFilters.language;
+  const decadeSelect = document.getElementById("filterDecade");
+  if (decadeSelect) decadeSelect.value = activeFilters.decade || "all";
+  const statusSelect = document.getElementById("filterStatus");
+  if (statusSelect) statusSelect.value = activeFilters.status || "all";
+  const watchYearSelect = document.getElementById("filterWatchYear");
+  if (watchYearSelect) watchYearSelect.value = activeFilters.watchYear || "all";
+  const watchMonthSelect = document.getElementById("filterWatchMonth");
+  if (watchMonthSelect) watchMonthSelect.value = activeFilters.watchMonth || "all";
+  const watchDaySelect = document.getElementById("filterWatchDay");
+  if (watchDaySelect) watchDaySelect.value = activeFilters.watchDay || "all";
 
   const genreLogicRadio = document.querySelector(
     `input[name="filterGenreLogic"][value="${activeFilters.genreLogic}"]`,
@@ -845,6 +888,11 @@ function resetFilters() {
     category: "all",
     country: "all",
     language: "all",
+    decade: "all",
+    status: "all",
+    watchYear: "all",
+    watchMonth: "all",
+    watchDay: "all",
     genres: [],
     genreLogic: "AND",
   };

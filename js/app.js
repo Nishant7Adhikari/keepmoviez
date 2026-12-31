@@ -233,6 +233,11 @@ function applyFilters(data) {
   const reqCategory = activeFilters.category !== "all" ? activeFilters.category : null;
   const reqCountry = activeFilters.country !== "all" ? activeFilters.country : null;
   const reqLanguage = activeFilters.language !== "all" ? activeFilters.language : null;
+  const reqDecade = activeFilters.decade && activeFilters.decade !== "all" ? parseInt(activeFilters.decade, 10) : null;
+  const reqStatus = activeFilters.status && activeFilters.status !== "all" ? activeFilters.status : null;
+  const reqWatchYear = activeFilters.watchYear && activeFilters.watchYear !== "all" ? parseInt(activeFilters.watchYear, 10) : null;
+  const reqWatchMonth = activeFilters.watchMonth && activeFilters.watchMonth !== "all" ? parseInt(activeFilters.watchMonth, 10) : null;
+  const reqWatchDay = activeFilters.watchDay && activeFilters.watchDay !== "all" ? activeFilters.watchDay : null;
   const filterGenres = activeFilters.genres;
   const numFilterGenres = filterGenres ? filterGenres.length : 0;
   const isAndLogic = activeFilters.genreLogic === "AND";
@@ -242,8 +247,57 @@ function applyFilters(data) {
 
     // Fast property checks first (inexpensive equality comparisons)
     if (reqCategory && m.Category !== reqCategory) return false;
-    if (reqCountry && m.Country !== reqCountry) return false;
-    if (reqLanguage && m.Language !== reqLanguage) return false;
+    if (reqStatus && m.Status !== reqStatus) return false;
+    if (reqCountry) {
+      if (!m.Country) return false;
+      if (m.Country !== reqCountry && !String(m.Country).split(",").some((c) => c.trim() === reqCountry)) {
+        return false;
+      }
+    }
+    if (reqLanguage) {
+      if (!m.Language) return false;
+      if (m.Language !== reqLanguage && !String(m.Language).split(",").some((l) => l.trim() === reqLanguage)) {
+        return false;
+      }
+    }
+    if (reqDecade && !isNaN(reqDecade)) {
+      const yr = parseInt(m.Year, 10);
+      if (isNaN(yr) || Math.floor(yr / 10) * 10 !== reqDecade) return false;
+    }
+
+    // Advanced watch-history filters (year, month, day of week / weekend / weekday)
+    if (reqWatchYear || reqWatchMonth || reqWatchDay) {
+      const history = Array.isArray(m.watchHistory) ? m.watchHistory : [];
+      if (history.length === 0) return false;
+      let matchedWatchLog = false;
+      for (let i = 0; i < history.length; i++) {
+        const wh = history[i];
+        if (!wh || !wh.date) continue;
+        const clean = String(wh.date).trim();
+        const match = clean.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (!match) continue;
+        const wYear = parseInt(match[1], 10);
+        const wMonth = parseInt(match[2], 10);
+        const wDay = parseInt(match[3], 10);
+
+        if (reqWatchYear && wYear !== reqWatchYear) continue;
+        if (reqWatchMonth && wMonth !== reqWatchMonth) continue;
+        if (reqWatchDay) {
+          const dow = new Date(wYear, wMonth - 1, wDay).getDay();
+          if (reqWatchDay === "weekend") {
+            if (dow !== 0 && dow !== 6) continue;
+          } else if (reqWatchDay === "weekday") {
+            if (dow === 0 || dow === 6) continue;
+          } else {
+            const dowNum = parseInt(reqWatchDay, 10);
+            if (!isNaN(dowNum) && dow !== dowNum) continue;
+          }
+        }
+        matchedWatchLog = true;
+        break;
+      }
+      if (!matchedWatchLog) return false;
+    }
 
     // Search query check
     if (lowerQuery) {
