@@ -192,3 +192,15 @@ test('downloadRemoteEntriesByIds falls back from view_movie_entries_complete to 
     assert.deepEqual(queriedTables, ['view_movie_entries_complete', 'movie_entries']);
 });
 
+test('localEntryToSupabaseFormat & supabaseEntryToLocalFormat preserve is_hidden flag', () => {
+    const hiddenLocal = { id: 'h1', Name: 'Antichrist', Status: 'Watched', is_hidden: true };
+    const hiddenRemote = sandbox.localEntryToSupabaseFormat(hiddenLocal, 'user_1');
+    assert.equal(hiddenRemote.is_hidden, true);
+    assert.equal(sandbox.supabaseEntryToLocalFormat(hiddenRemote).is_hidden, true);
+
+    const visibleLocal = { id: 'v1', Name: 'Inception', Status: 'Watched' };
+    const visibleRemote = sandbox.localEntryToSupabaseFormat(visibleLocal, 'user_1');
+    assert.equal(visibleRemote.is_hidden, false);
+    assert.equal(sandbox.supabaseEntryToLocalFormat(visibleRemote).is_hidden, false);
+});
+

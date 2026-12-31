@@ -448,7 +448,8 @@ function normalizeImportedRow(row) {
         episodesPerSeason: (typeof row.episodesPerSeason === 'string' && row.episodesPerSeason.startsWith('[')) ? JSON.parse(row.episodesPerSeason) : (Array.isArray(row.episodesPerSeason) ? row.episodesPerSeason : ((typeof row.episodes_per_season === 'string' && row.episodes_per_season.startsWith('[')) ? JSON.parse(row.episodes_per_season) : (Array.isArray(row.episodes_per_season) ? row.episodes_per_season : []))),
         episodes_per_season: (typeof row.episodes_per_season === 'string' && row.episodes_per_season.startsWith('[')) ? JSON.parse(row.episodes_per_season) : (Array.isArray(row.episodes_per_season) ? row.episodes_per_season : (Array.isArray(row.episodesPerSeason) ? row.episodesPerSeason : [])),
         seriesStatus: row.seriesStatus || row.series_status || null,
-        series_status: row.series_status || row.seriesStatus || null
+        series_status: row.series_status || row.seriesStatus || null,
+        is_hidden: row.is_hidden === true || String(row.is_hidden).toLowerCase() === 'true' || row.isHidden === true || String(row.isHidden).toLowerCase() === 'true'
     };
     
     const rawWatchHistory = row.watchHistory || row.watch_history;

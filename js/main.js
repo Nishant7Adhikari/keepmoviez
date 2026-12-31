@@ -33,7 +33,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const getLocalSyncModeKey = () => window.currentSupabaseUser ? window.currentSupabaseUser.id + "_sync_mode" : "keepmoviez_sync_mode";
   // Default to 'strict_privacy' if not set
   let currentSyncMode = localStorage.getItem(getLocalSyncModeKey()) || "strict_privacy";
-  
+
   window.refreshSyncModeGlobal = () => {
     currentSyncMode = localStorage.getItem(getLocalSyncModeKey()) || "strict_privacy";
     if (typeof updateSyncUI === "function") updateSyncUI();
@@ -149,7 +149,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   $(document).on(
     "show.bs.modal",
-    "#entryModal, #quickUpdateModal, #backfillModal, #batchEditModal, #confirmDeleteModal",
+    "#entryModal, #quickUpdateModal, #backfillModal, #batchEditModal, #confirmDeleteModal, #hideTitlesModal, #hiddenTitlesModal",
     function () {
       window.isModalSyncHold = true;
       window.isModalTransitioning = false;
@@ -158,14 +158,14 @@ document.addEventListener("DOMContentLoaded", () => {
 
   $(document).on(
     "hidden.bs.modal",
-    "#entryModal, #quickUpdateModal, #backfillModal, #batchEditModal, #confirmDeleteModal",
+    "#entryModal, #quickUpdateModal, #backfillModal, #batchEditModal, #confirmDeleteModal, #hideTitlesModal, #hiddenTitlesModal",
     function () {
       if (window.isModalTransitioning) return;
       setTimeout(() => {
         if (
           !window.isModalTransitioning &&
           $(
-            "#entryModal.show, #quickUpdateModal.show, #backfillModal.show, #batchEditModal.show, #confirmDeleteModal.show",
+            "#entryModal.show, #quickUpdateModal.show, #backfillModal.show, #batchEditModal.show, #confirmDeleteModal.show, #hideTitlesModal.show, #hiddenTitlesModal.show",
           ).length === 0
         ) {
           if (typeof window.releaseModalSyncHoldAndFlush === "function") {
@@ -255,7 +255,7 @@ document.addEventListener("DOMContentLoaded", () => {
     appMenu.classList.add("show");
     appMenuBackdrop.classList.add("show");
     document.body.style.overflow = "hidden";
-    
+
     // Sync menu email and Login vs Logout buttons
     if (typeof window.updateMenuAuthDisplay === "function") {
       window.updateMenuAuthDisplay();
@@ -774,6 +774,16 @@ document.addEventListener("DOMContentLoaded", () => {
         $("#settingsModal").modal("hide");
       }
     });
+    $("#settingsHiddenTitlesBtn").on("click", () => {
+      if (typeof window.safeTransitionModal === "function") {
+        window.safeTransitionModal("#settingsModal", () => openHiddenTitlesModal());
+      } else {
+        $("#settingsModal").one("hidden.bs.modal", () => {
+          openHiddenTitlesModal();
+        });
+        $("#settingsModal").modal("hide");
+      }
+    });
 
     $("#filterSortModal").on("show.bs.modal", populateFilterModalOptions);
 
@@ -1015,11 +1025,11 @@ document.addEventListener("DOMContentLoaded", () => {
   };
 
   // Function to update UI to reflect current sort state
-  window.updateSortUI = function() {
+  window.updateSortUI = function () {
     const sortColumnBtn = document.getElementById("sortColumnDropdown");
     const sortDirectionToggle = document.getElementById("sortDirectionToggle");
     const sortDirectionIcon = document.querySelector("#sortDirectionToggle i");
-    
+
     if (sortColumnBtn) {
       const colName = columnNameMap[currentSortColumn] || "Name";
       sortColumnBtn.textContent = abbreviationMap[currentSortColumn] || "N";
@@ -1283,13 +1293,28 @@ document.addEventListener("DOMContentLoaded", () => {
       const oldMode = currentSyncMode;
 
       if (newMode !== oldMode) {
+        // Warn before leaving Strict Privacy Mode into any cloud-syncing mode
+        if (oldMode === "strict_privacy" && newMode !== "strict_privacy") {
+          const syncDetail =
+            newMode === "normal"
+              ? "An immediate cloud sync will start right away."
+              : "Your local entries will be eligible for cloud sync when you sync.";
+          const confirmed = confirm(
+            `Leave Strict Privacy Mode?\n\nSwitching to ${newMode.replace("_", " ").toUpperCase()} re-enables cloud communication with Supabase. Any local edits made while in Strict Privacy Mode (including hidden flags) will be included during sync.\n\n${syncDetail}\n\nContinue?`,
+          );
+          if (!confirmed) {
+            updateSyncUI(); // Revert radio selection back to Strict Privacy
+            return;
+          }
+        }
+
         currentSyncMode = newMode;
         localStorage.setItem(getLocalSyncModeKey(), newMode);
         updateSyncUI(); // Update Badge and Buttons
         if (typeof updateCustomSyncUI === "function") updateCustomSyncUI();
 
-        // Persist to Supabase profiles if authenticated
-        if (window.currentSupabaseUser && window.supabaseClient) {
+        // Persist to Supabase profiles only when NOT entering Strict Privacy Mode
+        if (newMode !== "strict_privacy" && window.currentSupabaseUser && window.supabaseClient) {
           window.supabaseClient
             .from("profiles")
             .upsert({
@@ -1449,6 +1474,15 @@ document.addEventListener("DOMContentLoaded", () => {
   document
     .getElementById("batchMarkToWatchBtn")
     ?.addEventListener("click", (e) => { e.preventDefault(); window.batchMarkAs("To Watch"); });
+  document
+    .getElementById("batchHideSelectedBtn")
+    ?.addEventListener("click", (e) => { e.preventDefault(); window.openHideTitlesModal(); });
+  document
+    .getElementById("confirmHideTitlesBtn")
+    ?.addEventListener("click", () => window.performBatchHide());
+  document
+    .getElementById("confirmUnhideTitlesBtn")
+    ?.addEventListener("click", () => window.performBatchUnhide());
 
 
 
@@ -1495,10 +1529,12 @@ document.addEventListener("DOMContentLoaded", () => {
       onlineIndicator.className = "badge badge-pill badge-success";
     }
     showToast("Connection Restored", "You are back online.", "success");
-    
-    // Auto-sync when connection is restored — but not during an active modal session
+
+    // Auto-sync when connection is restored — skip in Strict Privacy Mode or during an active modal session
     // (backfill, edit, etc.). The modal close will flush via releaseModalSyncHoldAndFlush.
-    if (typeof comprehensiveSync === "function" && window.currentSupabaseUser && !window.isModalSyncHold) {
+    const onlineSyncModeKey = window.currentSupabaseUser ? window.currentSupabaseUser.id + "_sync_mode" : "keepmoviez_sync_mode";
+    const onlineSyncMode = typeof localStorage !== "undefined" ? localStorage.getItem(onlineSyncModeKey) : null;
+    if (typeof comprehensiveSync === "function" && window.currentSupabaseUser && !window.isModalSyncHold && onlineSyncMode !== "strict_privacy") {
       console.log("Connection restored. Triggering auto-sync...");
       comprehensiveSync(true);
     }
@@ -1526,22 +1562,22 @@ document.addEventListener("DOMContentLoaded", () => {
 
       const getSyncModeKeyVisibility = () => window.currentSupabaseUser ? window.currentSupabaseUser.id + "_sync_mode" : "keepmoviez_sync_mode";
       const currentSyncModeVis = localStorage.getItem(getSyncModeKeyVisibility());
-      
+
       if (typeof currentSupabaseUser !== 'undefined' && currentSupabaseUser && currentSyncModeVis === "normal") {
-          const LAST_STARTUP_SYNC_KEY = "keepmoviez_last_startup_sync";
-          const STARTUP_SYNC_COOLDOWN_MS = 30000; // 30s — reduce chatter on frequent tab switches
-          const lastStartupSync = localStorage.getItem(LAST_STARTUP_SYNC_KEY);
-          const now = Date.now();
-          const timeSinceLastSync = lastStartupSync ? now - parseInt(lastStartupSync) : (STARTUP_SYNC_COOLDOWN_MS + 1);
-          
-          if (timeSinceLastSync >= STARTUP_SYNC_COOLDOWN_MS) {
-              setTimeout(() => {
-                  // Re-check hold inside the timeout — modal may have opened in the 1s gap
-                  if (window.isSyncingInProgress || window.isModalSyncHold) return;
-                  localStorage.setItem(LAST_STARTUP_SYNC_KEY, now.toString());
-                  if (typeof comprehensiveSync === 'function') comprehensiveSync(true);
-              }, 1000);
-          }
+        const LAST_STARTUP_SYNC_KEY = "keepmoviez_last_startup_sync";
+        const STARTUP_SYNC_COOLDOWN_MS = 30000; // 30s — reduce chatter on frequent tab switches
+        const lastStartupSync = localStorage.getItem(LAST_STARTUP_SYNC_KEY);
+        const now = Date.now();
+        const timeSinceLastSync = lastStartupSync ? now - parseInt(lastStartupSync) : (STARTUP_SYNC_COOLDOWN_MS + 1);
+
+        if (timeSinceLastSync >= STARTUP_SYNC_COOLDOWN_MS) {
+          setTimeout(() => {
+            // Re-check hold inside the timeout — modal may have opened in the 1s gap
+            if (window.isSyncingInProgress || window.isModalSyncHold) return;
+            localStorage.setItem(LAST_STARTUP_SYNC_KEY, now.toString());
+            if (typeof comprehensiveSync === 'function') comprehensiveSync(true);
+          }, 1000);
+        }
       }
     }
   });

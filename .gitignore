@@ -7,3 +7,4 @@ bugReport.txt
 .vscode
 supabase_migrations
 extras
+REPORT*.md

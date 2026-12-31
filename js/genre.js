@@ -259,6 +259,10 @@ function filterGenreDropdown(
  */
 async function syncGenresFromSupabase() {
   if (typeof window === "undefined" || !window.supabaseClient || !window.currentSupabaseUser) return;
+  const syncModeKey = window.currentSupabaseUser.id + "_sync_mode";
+  if (typeof localStorage !== "undefined" && localStorage.getItem(syncModeKey) === "strict_privacy") {
+    return;
+  }
   try {
     const { data, error } = await window.supabaseClient
       .from("genres")

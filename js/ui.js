@@ -418,7 +418,7 @@ function renderMovieCards(resetScroll = true) {
   }
 
   // 1. Process Data (Filter & Sort)
-  currentFilteredData = applyFilters(movieData).filter(m => m.Status !== 'Unwatchable');
+  currentFilteredData = applyFilters(movieData).filter(m => m.Status !== 'Unwatchable' && !m.is_hidden);
 
   // 2. Handle Empty States
   if (initialMessage) {
@@ -437,18 +437,25 @@ function renderMovieCards(resetScroll = true) {
 
   if (currentFilteredData.length === 0) {
     cardContainer.innerHTML = "";
-    if (movieData.filter((m) => !m.is_deleted).length > 0) {
-      cardContainer.innerHTML = `<div class="col-12 text-center text-muted py-5"><h4>No Entries Found</h4><p>No entries match your current search and filter criteria.</p><button type="button" id="emptyStateClearFiltersBtn" class="btn btn-sm btn-outline-primary mt-2" aria-label="Clear filters and search"><i class="fas fa-undo mr-1" aria-hidden="true"></i> Clear Filters & Search</button></div>`;
-      const clearBtn = document.getElementById("emptyStateClearFiltersBtn");
-      if (clearBtn) {
-        if (typeof clearBtn.addEventListener === "function") {
-          clearBtn.addEventListener("click", () => {
-            if (typeof resetFilters === "function") resetFilters();
-          });
-        } else {
-          clearBtn.onclick = () => {
-            if (typeof resetFilters === "function") resetFilters();
-          };
+    const activeEntries = movieData.filter((m) => !m.is_deleted);
+    if (activeEntries.length > 0) {
+      const hasVisibleNonHidden = activeEntries.some((m) => m.Status !== 'Unwatchable' && !m.is_hidden);
+      const hasHiddenEntries = activeEntries.some((m) => m.is_hidden);
+      if (!hasVisibleNonHidden && hasHiddenEntries) {
+        cardContainer.innerHTML = `<div class="col-12 text-center text-muted py-5"><h4>I wonder why this looks so empty? 🤫</h4><p>No movies to judge here… definitely not hiding anything in <strong>Settings → Hidden Titles</strong>.</p></div>`;
+      } else {
+        cardContainer.innerHTML = `<div class="col-12 text-center text-muted py-5"><h4>No Entries Found</h4><p>No entries match your current search and filter criteria.</p><button type="button" id="emptyStateClearFiltersBtn" class="btn btn-sm btn-outline-primary mt-2" aria-label="Clear filters and search"><i class="fas fa-undo mr-1" aria-hidden="true"></i> Clear Filters & Search</button></div>`;
+        const clearBtn = document.getElementById("emptyStateClearFiltersBtn");
+        if (clearBtn) {
+          if (typeof clearBtn.addEventListener === "function") {
+            clearBtn.addEventListener("click", () => {
+              if (typeof resetFilters === "function") resetFilters();
+            });
+          } else {
+            clearBtn.onclick = () => {
+              if (typeof resetFilters === "function") resetFilters();
+            };
+          }
         }
       }
     }
@@ -1920,6 +1927,179 @@ window.prepareBatchEditModal = function () {
   $("#batchEditModal").modal("show");
 };
 
+function renderVisibilityTitleRows(entries, checkboxClass, idPrefix) {
+  const safeEscape = (str) =>
+    typeof escapeHTML === "function"
+      ? escapeHTML(str)
+      : str == null
+        ? ""
+        : String(str)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#039;");
+
+  return entries
+    .map((entry) => {
+      const safeId = safeEscape(entry.id);
+      const cbId = `${idPrefix}_${safeId}`;
+      const poster = entry["Poster URL"] || entry.poster_url || "";
+      const posterHtml = poster
+        ? `<img src="${safeEscape(poster)}" alt="" class="visibility-poster-thumb" loading="lazy">`
+        : `<div class="visibility-poster-placeholder"><i class="fas fa-film" aria-hidden="true"></i></div>`;
+      const year = entry.Year ? safeEscape(entry.Year) : "N/A";
+      const name = safeEscape(entry.Name || "Untitled");
+
+      return `
+        <div class="visibility-title-row">
+          ${posterHtml}
+          <div class="visibility-title-info">
+            <div class="visibility-title-name" title="${name}">${name}</div>
+            <div class="visibility-title-year">${year}</div>
+          </div>
+          <label class="batch-checkbox-wrap mb-0" for="${cbId}" title="Select ${name}">
+            <input type="checkbox" class="batch-native-checkbox ${checkboxClass}" id="${cbId}" data-movie-id="${safeId}" checked>
+            <span class="batch-custom-checkbox"></span>
+          </label>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+window.openHideTitlesModal = function () {
+  const container = document.getElementById("hideTitlesListContainer");
+  if (!container) return;
+
+  if (!isMultiSelectMode || !Array.isArray(selectedEntryIds) || selectedEntryIds.length === 0) {
+    showToast("No Selection", "Select entries first.", "warning");
+    return;
+  }
+
+  const selectedSet = new Set(selectedEntryIds);
+  const selectedEntries = movieData
+    .filter((m) => m && !m.is_deleted && selectedSet.has(m.id))
+    .sort((a, b) => String(a.Name || "").toLowerCase().localeCompare(String(b.Name || "").toLowerCase()));
+
+  if (selectedEntries.length === 0) {
+    container.innerHTML = '<p class="text-center text-muted p-3">No titles selected.</p>';
+  } else {
+    container.innerHTML = renderVisibilityTitleRows(selectedEntries, "hide-title-checkbox", "hideTitleCb");
+  }
+
+  $("#hideTitlesModal").modal("show");
+};
+
+window.performBatchHide = async function () {
+  const checkboxes = document.querySelectorAll("#hideTitlesListContainer .hide-title-checkbox:checked");
+  const idsToHide = Array.from(checkboxes)
+    .map((cb) => cb.getAttribute("data-movie-id"))
+    .filter(Boolean);
+
+  if (idsToHide.length === 0) {
+    showToast("No Titles Checked", "Check at least one title to hide.", "info");
+    return;
+  }
+
+  const hideSet = new Set(idsToHide);
+  const nowIso = new Date().toISOString();
+  const changedIds = [];
+
+  movieData.forEach((entry) => {
+    if (entry && hideSet.has(entry.id) && !entry.is_deleted) {
+      if (!entry.is_hidden) {
+        entry.is_hidden = true;
+        entry.lastModifiedDate = nowIso;
+        if (entry._sync_state !== "new") entry._sync_state = "edited";
+        changedIds.push(entry.id);
+      }
+    }
+  });
+
+  if (changedIds.length > 0) {
+    await saveToIndexedDB();
+    if (typeof trackModification === "function") trackModification(changedIds);
+    renderMovieCards();
+    showToast(
+      "Titles Hidden",
+      `${changedIds.length} title${changedIds.length === 1 ? "" : "s"} moved to Settings → Hidden Titles.`,
+      "success",
+    );
+  }
+
+  $("#hideTitlesModal").modal("hide");
+  if (typeof window.disableMultiSelectMode === "function") window.disableMultiSelectMode();
+};
+
+window.openHiddenTitlesModal = function () {
+  const container = document.getElementById("hiddenTitlesListContainer");
+  const okBtn = document.getElementById("confirmUnhideTitlesBtn");
+  if (!container) return;
+
+  const hiddenEntries = movieData
+    .filter((m) => m && !m.is_deleted && m.is_hidden)
+    .sort((a, b) => String(a.Name || "").toLowerCase().localeCompare(String(b.Name || "").toLowerCase()));
+
+  if (hiddenEntries.length === 0) {
+    container.innerHTML = '<p class="text-center text-muted p-3">No hidden titles yet.</p>';
+    if (okBtn) okBtn.disabled = true;
+  } else {
+    container.innerHTML = renderVisibilityTitleRows(hiddenEntries, "hidden-title-checkbox", "hiddenTitleCb");
+    if (okBtn) {
+      okBtn.disabled = true;
+      const updateOkState = () => {
+        const uncheckedCount = container.querySelectorAll(".hidden-title-checkbox:not(:checked)").length;
+        okBtn.disabled = uncheckedCount === 0;
+      };
+      container.querySelectorAll(".hidden-title-checkbox").forEach((cb) => {
+        cb.addEventListener("change", updateOkState);
+      });
+    }
+  }
+
+  $("#hiddenTitlesModal").modal("show");
+};
+
+window.performBatchUnhide = async function () {
+  const unchecked = document.querySelectorAll("#hiddenTitlesListContainer .hidden-title-checkbox:not(:checked)");
+  const idsToUnhide = Array.from(unchecked)
+    .map((cb) => cb.getAttribute("data-movie-id"))
+    .filter(Boolean);
+
+  if (idsToUnhide.length === 0) {
+    $("#hiddenTitlesModal").modal("hide");
+    return;
+  }
+
+  const unhideSet = new Set(idsToUnhide);
+  const nowIso = new Date().toISOString();
+  const changedIds = [];
+
+  movieData.forEach((entry) => {
+    if (entry && unhideSet.has(entry.id) && !entry.is_deleted) {
+      if (entry.is_hidden) {
+        entry.is_hidden = false;
+        entry.lastModifiedDate = nowIso;
+        if (entry._sync_state !== "new") entry._sync_state = "edited";
+        changedIds.push(entry.id);
+      }
+    }
+  });
+
+  if (changedIds.length > 0) {
+    await saveToIndexedDB();
+    if (typeof trackModification === "function") trackModification(changedIds);
+    renderMovieCards();
+    showToast(
+      "Titles Restored",
+      `${changedIds.length} title${changedIds.length === 1 ? "" : "s"} returned to your main library.`,
+      "success",
+    );
+  }
+
+  $("#hiddenTitlesModal").modal("hide");
+};
 
 window.openUnwatchableModal = function () {
   const container = document.getElementById("unwatchableListContainer");

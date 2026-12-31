@@ -136,6 +136,7 @@ function localEntryToSupabaseFormat(localEntry, userId) {
     tmdb_vote_count: parseNumeric(entryToFormat.tmdb_vote_count),
     runtime: runtimeValue,
     is_deleted: entryToFormat.is_deleted || false,
+    is_hidden: Boolean(entryToFormat.is_hidden),
     imdb_id: entryToFormat.imdb_id || null,
   };
   return supabaseRow;
@@ -279,6 +280,7 @@ function supabaseEntryToLocalFormat(supabaseEntry) {
         : null,
     runtime: localRuntime,
     is_deleted: supabaseEntry.is_deleted || false,
+    is_hidden: Boolean(supabaseEntry.is_hidden),
     imdb_id: supabaseEntry.imdb_id || null,
     episodesPerSeason: extractedEpisodes,
     episodes_per_season: extractedEpisodes,
@@ -998,6 +1000,13 @@ async function initAuth() {
     const syncUserProfileMode = async (user) => {
       if (!user || !window.supabaseClient) return;
       const userSyncKey = user.id + "_sync_mode";
+      // Respect explicit Strict Privacy Mode: never query or write Supabase profiles.
+      if (typeof localStorage !== "undefined" && localStorage.getItem(userSyncKey) === "strict_privacy") {
+        if (typeof window.refreshSyncModeGlobal === "function") {
+          window.refreshSyncModeGlobal();
+        }
+        return;
+      }
       try {
         const { data: profile, error } = await window.supabaseClient
           .from("profiles")
@@ -1014,13 +1023,15 @@ async function initAuth() {
             localStorage.getItem("keepmoviez_sync_mode") ||
             "strict_privacy";
           localStorage.setItem(userSyncKey, currentLocal);
-          await window.supabaseClient.from("profiles").upsert({
-            id: user.id,
-            email: user.email,
-            sync_mode: currentLocal,
-            updated_at: new Date().toISOString(),
-          });
-          console.log(`[Profile] Initialized profile sync_mode to "${currentLocal}"`);
+          if (currentLocal !== "strict_privacy") {
+            await window.supabaseClient.from("profiles").upsert({
+              id: user.id,
+              email: user.email,
+              sync_mode: currentLocal,
+              updated_at: new Date().toISOString(),
+            });
+            console.log(`[Profile] Initialized profile sync_mode to "${currentLocal}"`);
+          }
         }
         if (typeof window.refreshSyncModeGlobal === "function") {
           window.refreshSyncModeGlobal();
@@ -1044,7 +1055,8 @@ async function initAuth() {
           isAppInitializing = true; // Lock
           await openDatabase();
           await syncUserProfileMode(user);
-          if (typeof window.syncGenresFromSupabase === "function") {
+          const userSyncMode = typeof localStorage !== "undefined" ? localStorage.getItem(user.id + "_sync_mode") : null;
+          if (userSyncMode !== "strict_privacy" && typeof window.syncGenresFromSupabase === "function") {
             await window.syncGenresFromSupabase();
           }
           await initializeApp();
@@ -1731,6 +1743,11 @@ async function eraseAllData() {
 // START CHUNK: Super Storage Achievement Sync Pipeline
 window.syncAchievementStatsCloud = async function() {
     if (!window.supabaseClient || !window.currentSupabaseUser || !navigator.onLine) return;
+    const syncModeKey = window.currentSupabaseUser.id + "_sync_mode";
+    const activeSyncMode = typeof localStorage !== "undefined"
+      ? (localStorage.getItem(syncModeKey) || localStorage.getItem("keepmoviez_sync_mode"))
+      : null;
+    if (activeSyncMode === "strict_privacy") return;
     
     try {
         const userId = window.currentSupabaseUser.id;
