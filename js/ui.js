@@ -400,6 +400,10 @@ window.isWatchRecordFormOpen = function () {
 // START CHUNK: Main View Rendering
 
 // State for virtualized infinite scroll
+const VIRTUAL_CARD_HEIGHT = 250; // Must match .movie-card fixed height in style.css
+const VIRTUAL_GRID_GAP = 16;     // Must match .card-container gap (1rem) in style.css
+const VIRTUAL_ROW_HEIGHT = VIRTUAL_CARD_HEIGHT + VIRTUAL_GRID_GAP;
+
 let currentFilteredData = [];
 let virtualScrollTicking = false;
 let lastRenderedStart = -1;
@@ -501,7 +505,7 @@ function updateVirtualScroll(force = false) {
   const containerWidth = (cardContainer && cardContainer.clientWidth) ? cardContainer.clientWidth : 1000;
 
   // Grid column calculation: match CSS grid repeat(auto-fill, minmax(max(250px, 24%), 1fr)) with gap 16px
-  const gap = 16;
+  const gap = VIRTUAL_GRID_GAP;
   let cols = 0;
   if (typeof window !== "undefined" && typeof window.getComputedStyle === "function" && cardContainer) {
     const gridStyle = window.getComputedStyle(cardContainer);
@@ -515,14 +519,10 @@ function updateVirtualScroll(force = false) {
     cols = Math.max(1, Math.floor((containerWidth + gap) / (minCardWidth + gap)));
   }
 
-  // Estimate or measure row height
-  let rowHeight = 270;
-  if (typeof cardContainer.querySelector === "function") {
-    const sampleCard = cardContainer.querySelector(".movie-card");
-    if (sampleCard && sampleCard.offsetHeight) {
-      rowHeight = sampleCard.offsetHeight + gap;
-    }
-  }
+  // Use deterministic fixed row height matching CSS (.movie-card height: 250px + 16px gap).
+  // Re-measuring the first rendered card caused a self-feeding height oscillation / flicker loop
+  // whenever the top card swapped between shorter and taller titles during slow scrolling.
+  const rowHeight = VIRTUAL_ROW_HEIGHT;
 
   const totalItems = currentFilteredData.length;
   const totalRows = Math.ceil(totalItems / cols);
@@ -541,37 +541,143 @@ function updateVirtualScroll(force = false) {
     return;
   }
 
+  // Subtract one CSS Grid gap per rendered spacer because the grid automatically inserts
+  // a 16px gap between each spacer item and the adjacent card rows.
+  const topSpacerHeight = visibleStartRow > 0 ? Math.max(0, visibleStartRow * rowHeight - gap) : 0;
+  const bottomSpacerHeight = visibleEndRow < totalRows ? Math.max(0, (totalRows - visibleEndRow) * rowHeight - gap) : 0;
+
+  const prevStart = lastRenderedStart;
+  const prevEnd = lastRenderedEnd;
   lastRenderedStart = startIndex;
   lastRenderedEnd = endIndex;
 
-  const topSpacerHeight = visibleStartRow * rowHeight;
-  const bottomSpacerHeight = Math.max(0, (totalRows - visibleEndRow) * rowHeight);
+  const supportsIncremental =
+    typeof cardContainer.insertBefore === "function" &&
+    typeof cardContainer.querySelectorAll === "function" &&
+    typeof cardContainer.querySelector === "function";
 
+  const hasOverlap =
+    !force &&
+    prevStart !== -1 &&
+    prevEnd !== -1 &&
+    startIndex < prevEnd &&
+    endIndex > prevStart;
+
+  const observeCardLazyImages = (cards) => {
+    cards.forEach((card) => {
+      card.querySelectorAll("img.lazy:not(.loaded)").forEach((img) => {
+        img.onerror = function() {
+          this.onerror = null;
+          this.src = "icons/placeholder-poster.png";
+        };
+        if (typeof imageObserver !== "undefined" && imageObserver.observe) {
+          imageObserver.observe(img);
+        }
+      });
+    });
+  };
+
+  const createSpacerElement = (className, height) => {
+    const spacer = document.createElement("div");
+    spacer.className = className;
+    spacer.style.gridColumn = "1 / -1";
+    spacer.style.height = `${height}px`;
+    spacer.style.pointerEvents = "none";
+    return spacer;
+  };
+
+  if (supportsIncremental && hasOverlap) {
+    // 1. Remove only cards that scrolled outside [startIndex, endIndex)
+    const existingCards = cardContainer.querySelectorAll(".movie-card");
+    existingCards.forEach((card) => {
+      const idx = Number(card.dataset.virtualIndex);
+      if (Number.isNaN(idx) || idx < startIndex || idx >= endIndex) {
+        card.remove();
+      }
+    });
+
+    const newlyAddedCards = [];
+
+    // 2. Sync top spacer in place
+    let topSpacer = cardContainer.querySelector(".virtual-spacer-top");
+    if (topSpacerHeight > 0) {
+      if (topSpacer) {
+        topSpacer.style.height = `${topSpacerHeight}px`;
+      } else {
+        topSpacer = createSpacerElement("virtual-spacer-top", topSpacerHeight);
+        cardContainer.insertBefore(topSpacer, cardContainer.firstChild);
+      }
+    } else if (topSpacer) {
+      topSpacer.remove();
+      topSpacer = null;
+    }
+
+    // 3. Prepend newly visible rows above previous range (scrolling up)
+    if (startIndex < prevStart) {
+      const prependFragment = document.createDocumentFragment();
+      for (let i = startIndex; i < prevStart; i++) {
+        const movie = currentFilteredData[i];
+        if (!movie || !movie.id) continue;
+        const card = createMovieCardElement(movie);
+        card.dataset.virtualIndex = String(i);
+        prependFragment.appendChild(card);
+        newlyAddedCards.push(card);
+      }
+      const insertRef = topSpacer ? topSpacer.nextSibling : cardContainer.firstChild;
+      cardContainer.insertBefore(prependFragment, insertRef);
+    }
+
+    // 4. Sync bottom spacer in place
+    let bottomSpacer = cardContainer.querySelector(".virtual-spacer-bottom");
+    if (bottomSpacerHeight > 0) {
+      if (bottomSpacer) {
+        bottomSpacer.style.height = `${bottomSpacerHeight}px`;
+      } else {
+        bottomSpacer = createSpacerElement("virtual-spacer-bottom", bottomSpacerHeight);
+        cardContainer.appendChild(bottomSpacer);
+      }
+    } else if (bottomSpacer) {
+      bottomSpacer.remove();
+      bottomSpacer = null;
+    }
+
+    // 5. Append newly visible rows below previous range (scrolling down)
+    if (endIndex > prevEnd) {
+      const appendFragment = document.createDocumentFragment();
+      for (let i = prevEnd; i < endIndex; i++) {
+        const movie = currentFilteredData[i];
+        if (!movie || !movie.id) continue;
+        const card = createMovieCardElement(movie);
+        card.dataset.virtualIndex = String(i);
+        appendFragment.appendChild(card);
+        newlyAddedCards.push(card);
+      }
+      cardContainer.insertBefore(appendFragment, bottomSpacer || null);
+    }
+
+    if (newlyAddedCards.length > 0) {
+      observeCardLazyImages(newlyAddedCards);
+    }
+    return;
+  }
+
+  // Full render path (initial load, forced refresh, non-overlapping jump, or minimal mock DOM)
   const fragment = document.createDocumentFragment();
 
   if (topSpacerHeight > 0) {
-    const topSpacer = document.createElement("div");
-    topSpacer.className = "virtual-spacer-top";
-    topSpacer.style.gridColumn = "1 / -1";
-    topSpacer.style.height = `${topSpacerHeight}px`;
-    topSpacer.style.pointerEvents = "none";
-    fragment.appendChild(topSpacer);
+    fragment.appendChild(createSpacerElement("virtual-spacer-top", topSpacerHeight));
   }
 
-  const visibleBatch = currentFilteredData.slice(startIndex, endIndex);
-  visibleBatch.forEach((movie) => {
-    if (!movie || !movie.id) return;
+  for (let i = startIndex; i < endIndex; i++) {
+    const movie = currentFilteredData[i];
+    if (!movie || !movie.id) continue;
     const card = createMovieCardElement(movie);
+    card.dataset.virtualIndex = String(i);
     fragment.appendChild(card);
-  });
+  }
 
   if (bottomSpacerHeight > 0) {
-    const bottomSpacer = document.createElement("div");
-    bottomSpacer.className = "virtual-spacer-bottom";
-    bottomSpacer.style.gridColumn = "1 / -1";
-    bottomSpacer.style.height = `${bottomSpacerHeight}px`;
-    bottomSpacer.style.pointerEvents = "none";
-    fragment.appendChild(bottomSpacer);
+    fragment.appendChild(createSpacerElement("virtual-spacer-bottom", bottomSpacerHeight));
   }
 
   cardContainer.innerHTML = "";
